@@ -25,8 +25,13 @@ import com.taomee.seer2.core.utils.Util;
 import com.taomee.seer2.module.app.moduleCommon.PetDecorationIcon;
 import com.taomee.seer2.module.app.moduleCommon.PetEmblemIcon;
 import com.taomee.seer2.module.app.moduleCommon.PetFeatureIcon;
+import com.taomee.seer2.module.app.petStorage.PetStorageTreasureHelper;
 import flash.display.MovieClip;
+import flash.display.SimpleButton;
+import flash.events.Event;
 import flash.events.MouseEvent;
+import flash.text.TextField;
+import flash.utils.clearTimeout;
 import flash.sampler.pauseSampling;
 import flash.utils.setTimeout;
    
@@ -39,6 +44,14 @@ import flash.utils.setTimeout;
       private var _typeIcon:PetTypeIcon;
       private var _featureIcon:PetFeatureIcon;
       private var _basePetInfo:PetInfo;
+      private var _treasureQuitBtn:SimpleButton;
+      private var _treasureFinishBtn:SimpleButton;
+      private var _treasureMc:MovieClip;
+      private var _treasureFinishMc:MovieClip;
+      private var _treasureCountdown:TextField;
+      private var _lastTreasureState:int = -1;
+      private var _treasureDailyTarget:uint = 0;
+      private var _treasureDailyTimeout:uint = 0;
       private const _5StarPetsFreeableList:Array = [503,693,728,734,746,757,787,788,799,800,803,804,827,836,881,892,897,910,913,916,918,939,941,942,946,948,949,950,952,955,957,960,961,965,967,971,972,973,977,982,984,990,991,993,2507,2518,2550,2551,2552,2555,2558,2559,2560];
       private const _under4StarsExtinctPetsList:Array = [618,632,640,902,914,997,2525,2561,2590];
       
@@ -83,6 +96,21 @@ import flash.utils.setTimeout;
          this._decorationIcon.x = this._ui["decoration"].x - 15;
          this._decorationIcon.y = this._ui["decoration"].y - 15;
          eventListenerMgr.addEventListener(this._ui,"click",this.onClick);
+         this._treasureQuitBtn = this._ui.getChildByName("treasureQuitBtn") as SimpleButton;
+         this._treasureFinishBtn = this._ui.getChildByName("treasureFinishBtn") as SimpleButton;
+         this._treasureMc = this._ui.getChildByName("treasureMc") as MovieClip;
+         this._treasureFinishMc = this._ui.getChildByName("treasureFinishMc") as MovieClip;
+         if(this._treasureMc != null) {
+            this._treasureCountdown = this._treasureMc.getChildByName("txt") as TextField;
+            this._treasureMc.mouseEnabled = false;
+            this._treasureMc.mouseChildren = false;
+         }
+         if(this._treasureFinishMc != null) {
+            this._treasureFinishMc.mouseEnabled = false;
+            this._treasureFinishMc.mouseChildren = false;
+         }
+         this.hideNativeTreasureUI();
+         eventListenerMgr.addEventListener(this._ui,Event.ENTER_FRAME,this.onTreasureFrame);
          this._icon = new Vector.<StarMagicIconDisplayer>();
          for(i = 0; i < 5; ++i){
             this._icon[i] = new StarMagicIconDisplayer(0,0,false);
@@ -92,8 +120,12 @@ import flash.utils.setTimeout;
       }
       
       private function onFocusPetChange() : void {
+         if(this._ui == null || this._petDemoDisplayer == null) {
+            return;
+         }
          this._petInfo = moduleData.focusePet;
          this._basePetInfo = this._petInfo;
+         this.updateTreasureUI();
          if(this._petInfo == null) {
             this._petDemoDisplayer.visible = false;
             return;
@@ -134,6 +166,9 @@ import flash.utils.setTimeout;
                });
                break;
             case "treasureStartBtn":
+            case "treasureQuitBtn":
+            case "treasureFinishBtn":
+               this.onTreasureClick();
                break;
             case "releaseBtn":
                this.showConfirm("你确定要放生这只精灵吗？",function():void {
@@ -234,6 +269,7 @@ import flash.utils.setTimeout;
          else if(PetInfoManager.getPetInfoFromBag(this._petInfo.catchTime) != null || PetInfoManager.getPetInfoFromBagStorage(this._petInfo.catchTime) != null) {
             this._ui["putInStorageBtn"].visible = true;
          }
+         this.updateTreasureUI();
          var i:int;
          this._ui["starLevel"].gotoAndStop(this._petInfo.getPetDefinition().starLevel);
          this._typeIcon.type = this._petInfo.type;
@@ -324,6 +360,154 @@ import flash.utils.setTimeout;
          this.setStars();
       }
       
+      private function canTreasure() : Boolean {
+         return this._ui != null && this._petInfo != null && this._basePetInfo != null && this._basePetInfo.freeTime == 0 && moduleData.listDataService.isInStorage(this._petInfo.catchTime);
+      }
+
+      private function hideNativeTreasureUI() : void {
+         if(this._treasureQuitBtn != null) {
+            this._treasureQuitBtn.visible = false;
+         }
+         if(this._treasureFinishBtn != null) {
+            this._treasureFinishBtn.visible = false;
+         }
+         if(this._treasureMc != null) {
+            this._treasureMc.visible = false;
+         }
+         if(this._treasureFinishMc != null) {
+            this._treasureFinishMc.visible = false;
+         }
+      }
+
+      private function updateTreasureUI() : void {
+         if(this._ui == null) {
+            return;
+         }
+         this.hideNativeTreasureUI();
+         var allowed:Boolean = this.canTreasure();
+         this._ui["treasureStartBtn"].visible = allowed;
+         if(!allowed) {
+            this._lastTreasureState = -1;
+            return;
+         }
+         var status:int = PetStorageTreasureHelper.getTreasureStatus(this._basePetInfo);
+         this._lastTreasureState = status;
+         if(status == 0) {
+            return;
+         }
+         this._ui["trainingBtn"].visible = false;
+         this._ui["releaseBtn"].visible = false;
+         this._ui["putInBagBtn"].visible = false;
+         if(status == 1) {
+            if(this._treasureQuitBtn != null) {
+               this._ui["treasureStartBtn"].visible = false;
+               this._treasureQuitBtn.visible = true;
+            }
+            if(this._treasureMc != null) {
+               this._treasureMc.visible = true;
+               if(this._treasureCountdown != null) {
+                  this._treasureCountdown.text = String(Math.max(1,15 - PetStorageTreasureHelper.getTreasureMinutes(this._basePetInfo)));
+               }
+            }
+         }
+         else if(status == 2) {
+            if(this._treasureFinishBtn != null) {
+               this._ui["treasureStartBtn"].visible = false;
+               this._treasureFinishBtn.visible = true;
+            }
+            if(this._treasureFinishMc != null) {
+               this._treasureFinishMc.visible = true;
+            }
+         }
+      }
+
+      private function onTreasureFrame(e:Event) : void {
+         if(this._ui == null || !this.canTreasure()) {
+            return;
+         }
+         var status:int = PetStorageTreasureHelper.getTreasureStatus(this._basePetInfo);
+         if(status != this._lastTreasureState) {
+            this.updateTreasureUI();
+         }
+         else if(status == 1 && this._treasureCountdown != null) {
+            var remaining:String = String(Math.max(1,15 - PetStorageTreasureHelper.getTreasureMinutes(this._basePetInfo)));
+            if(this._treasureCountdown.text != remaining) {
+               this._treasureCountdown.text = remaining;
+            }
+         }
+      }
+
+      private function onTreasureClick() : void {
+         var info:PetInfo;
+         var catchTime:uint;
+         var status:int;
+         if(!this.canTreasure()) {
+            return;
+         }
+         info = this._basePetInfo;
+         catchTime = uint(info.catchTime);
+         status = PetStorageTreasureHelper.getTreasureStatus(info);
+         if(status == 2) {
+            PetStorageTreasureHelper.treasureFinish(catchTime);
+         }
+         else if(status == 1) {
+            this.showConfirm("寻宝剩余" + Math.max(1,15 - PetStorageTreasureHelper.getTreasureMinutes(info)) + "分钟。确定放弃寻宝并召回精灵吗？",function():void {
+               if(canTreasure() && _basePetInfo.catchTime == catchTime && PetStorageTreasureHelper.getTreasureStatus(_basePetInfo) == 1) {
+                  PetStorageTreasureHelper.treasureQuit(catchTime);
+               }
+            });
+         }
+         else if(this._treasureDailyTarget == 0) {
+            if(moduleData.listDataService.hasMeetTreasureLimit()) {
+               AlertManager.showAlert("同时只能4只精灵去寻宝哦！先等他们回来吧！");
+               return;
+            }
+            this._treasureDailyTarget = catchTime;
+            Connection.addCommandListener(CommandSet.DAILY_LIMIT_1065,this.onTreasureDaily);
+            Connection.send(CommandSet.DAILY_LIMIT_1065,199);
+            this._treasureDailyTimeout = setTimeout(this.clearTreasureDaily,15000,catchTime);
+         }
+      }
+
+      private function clearTreasureDaily(target:uint) : void {
+         if(this._treasureDailyTarget != target) {
+            return;
+         }
+         this._treasureDailyTarget = 0;
+         if(this._treasureDailyTimeout != 0) {
+            clearTimeout(this._treasureDailyTimeout);
+            this._treasureDailyTimeout = 0;
+         }
+         Connection.removeCommandListener(CommandSet.DAILY_LIMIT_1065,this.onTreasureDaily);
+      }
+
+      private function onTreasureDaily(e:MessageEvent) : void {
+         var count:uint;
+         var target:uint;
+         var data:* = e.message.getRawDataCopy();
+         if(data.bytesAvailable < 8) {
+            return;
+         }
+         if(data.readUnsignedInt() != 199) {
+            return;
+         }
+         count = uint(data.readUnsignedInt());
+         target = this._treasureDailyTarget;
+         this.clearTreasureDaily(target);
+         if(!this.canTreasure() || this._basePetInfo.catchTime != target || PetStorageTreasureHelper.getTreasureStatus(this._basePetInfo) != 0) {
+            return;
+         }
+         if(count >= 10) {
+            AlertManager.showAlert("今天寻宝已经10次啦，明天再寻宝吧！");
+            return;
+         }
+         this.showConfirm("要把" + this._basePetInfo.name + "放出寻宝吗？（今天剩余寻宝：" + (10 - count) + "次）",function():void {
+            if(canTreasure() && _basePetInfo.catchTime == target && PetStorageTreasureHelper.getTreasureStatus(_basePetInfo) == 0) {
+               PetStorageTreasureHelper.treasureStart(target);
+            }
+         });
+      }
+
       private function updateFreeTime() : void {
          var currentTime:uint = 0;
          var petFreeSeconds:uint = 0;
@@ -424,6 +608,13 @@ import flash.utils.setTimeout;
       }
       
       override public function destory() : void {
+         this.clearTreasureDaily(this._treasureDailyTarget);
+         this.hideNativeTreasureUI();
+         this._treasureQuitBtn = null;
+         this._treasureFinishBtn = null;
+         this._treasureMc = null;
+         this._treasureFinishMc = null;
+         this._treasureCountdown = null;
          TooltipManager.remove(this._ui["changPetBtn"]);
          TooltipManager.remove(this._ui["fetterMC"]);
          this._petDemoDisplayer.clearDemo();
@@ -435,12 +626,16 @@ import flash.utils.setTimeout;
          this._ui.mouseEnabled = false;
          this._ui.mouseChildren = false;
          AlertManager.showConfirm(txt,function():void {
-            _ui.mouseEnabled = true;
-            _ui.mouseChildren = true;
-            callback();
+            if(_ui != null) {
+               _ui.mouseEnabled = true;
+               _ui.mouseChildren = true;
+               callback();
+            }
          },function():void {
-            _ui.mouseEnabled = true;
-            _ui.mouseChildren = true;
+            if(_ui != null) {
+               _ui.mouseEnabled = true;
+               _ui.mouseChildren = true;
+            }
          });
       }
    }
