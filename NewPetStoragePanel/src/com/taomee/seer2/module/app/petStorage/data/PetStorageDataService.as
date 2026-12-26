@@ -312,6 +312,23 @@ package com.taomee.seer2.module.app.petStorage.data {
          }
       }
       
+      public function hasMeetTreasureLimit() : Boolean
+      {
+         if(this._storageInfoVec == null)
+         {
+            return false;
+         }
+         var count:int = 0;
+         for each(var info:PetInfo in this._storageInfoVec)
+         {
+            if(info.treasureTime > 0)
+            {
+               count++;
+            }
+         }
+         return count >= 4;
+      }
+
       public function getInfoVec() : Vector.<PetInfo>
       {
          return this._currentInfoVec;
