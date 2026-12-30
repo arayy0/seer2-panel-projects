@@ -19,7 +19,19 @@ package com.taomee.seer2.module.app.newPetStorage.view {
             targetInfo = param;
          }
          PetInfo.readBaseBaseInfo(targetInfo,this.data);
-         PetInfo.readDetailInfo(targetInfo,this.data);
+         // An asynchronous 1017 reply may carry old bag bits after moving a pet.
+         // Keep the confirmed main/standby position for an existing PetInfo.
+         var detailFlag:uint = this.data.readUnsignedInt();
+         if (param != null) {
+            detailFlag = (detailFlag & 4294950910) | (targetInfo.flag & 16385);
+         }
+         targetInfo.flag = detailFlag;
+         targetInfo.physicalHeight = this.data.readUnsignedShort();
+         targetInfo.physicalWeight = this.data.readUnsignedShort();
+         targetInfo.potential = this.data.readUnsignedInt();
+         targetInfo.emblemId = this.data.readUnsignedInt();
+         targetInfo.decorationId = this.data.readUnsignedInt();
+         targetInfo.evolveLevel = this.data.readUnsignedInt();
          targetInfo.learningInfo.pointUnused = this.data.readUnsignedShort();
          targetInfo.learningInfo.pointHp = this.data.readUnsignedShort();
          targetInfo.learningInfo.pointAtk = this.data.readUnsignedShort();
